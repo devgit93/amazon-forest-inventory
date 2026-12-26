@@ -8,6 +8,8 @@ Interactive 3D geospatial visualization of forest inventory plots across the Bra
 <img width="1357" height="730" alt="Captura de tela 2026-12-26 000458" src="https://github.com/user-attachments/assets/fd1486df-6939-4419-aca6-27c79d99307b" />
 
 
+
+
 ## Objective
 Provide an accessible, client-side web cartographic viewer to explore spatial patterns of forest structure—**DBH (DAP)**, **Total Height (HT)**, and **Volume**—across Legal Amazon states without requiring heavy desktop GIS software.
 
