@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IFN Amazônia — deck.gl</title>
+
+  <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/deck.gl@9.0.28/dist.min.js"></script>
+
+  <style>
+    :root {
+      --bg: #0b1310;
+      --panel: rgba(14, 25, 21, 0.82);
+      --border: rgba(167, 243, 208, 0.18);
+      --text: #ecfdf5;
+      --muted: #9ca3af;
+    }
+
+    * { box-sizing: border-box; }
+    html, body, #map {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      color: var(--text);
+    }
+
+    .hud {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      z-index: 10;
+      width: 300px;
+      padding: 16px;
+      border-radius: 14px;
+      background: var(--panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+    }
+
+    .hud h1 {
+      margin: 0 0 4px;
+      font-size: 16px;
+      letter-spacing: -0.01em;
+    }
+
+    .hud p {
+      margin: 0 0 14px;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.4;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .segmented button {
+      padding: 8px 6px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .segmented button.active {
+      background: #10b981;
+      color: #052e16;
+      border-color: #34d399;
+    }
+
+    .legend-bar {
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #1d4ed8, #06b6d4, #10b981, #facc15, #ea580c);
+      margin-bottom: 6px;
+    }
+
+    .legend-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .toggle {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 12px;
+      font-size: 12px;
+      color: #d1fae5;
+      cursor: pointer;
+    }
+
+    .tooltip {
+      position: fixed;
+      z-index: 20;
+      pointer-events: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(9, 16, 14, 0.92);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.5;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <aside class="hud">
+    <h1>IFN Amazônia</h1>
+    <p>Média por unidade amostral, inventário 2025. Arraste com o botão direito para inclinar.</p>
+
+    <div class="segmented" role="tablist">
+      <button data-var="DAP" class="active">DAP</button>
+      <button data-var="HT">Altura</button>
+      <button data-var="volume">Volume</button>
+    </div>
+
+    <div class="legend-bar"></div>
+    <div class="legend-labels">
+      <span id="min-label">0</span>
+      <span id="var-label">DAP (cm)</span>
+      <span id="max-label">60</span>
+    </div>
+
+    <label class="toggle">
+      <input type="checkbox" id="toggle-boundary" checked />
+      Contorno da Amazônia Legal
+    </label>
+  </aside>
+
+  <div id="tooltip" class="tooltip"></div>
+
+  <script>
+    const VARS = {
+      DAP:    { label: 'DAP (cm)' },
+      HT:     { label: 'Altura (m)'},
+      volume: { label: 'Volume (m³/ha)'}
+    };
+    const TARGET_MAX_HEIGHT = 180000;
+
+    const PALETTE = [
+      [29, 78, 216],
+      [6, 182, 212],
+      [16, 185, 129],
+      [250, 204, 21],
+      [234, 88, 12]
+    ];
+
+    let activeVar = 'DAP';
+    let features = [];
+    let boundaryData = null;
+    let showBoundary = true;
+
+    function colorRamp(t) {
+      const clamped = Math.max(0, Math.min(1, t));
+      const idx = clamped * (PALETTE.length - 1);
+      const i0 = Math.floor(idx);
+      const i1 = Math.min(PALETTE.length - 1, i0 + 1);
+      const f = idx - i0;
+      return PALETTE[i0].map((c, k) => Math.round(c + (PALETTE[i1][k] - c) * f));
+    }
+
+    const deckgl = new deck.DeckGL({
+      container: 'map',
+      mapStyle: 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+      initialViewState: {
+        longitude: -61.5,
+        latitude: -4.2,
+        zoom: 4.5,
+        pitch: 45,
+        bearing: -10
+      },
+      controller: true,
+      layers: []
+    });
+
+    function updateTooltip(info) {
+      const el = document.getElementById('tooltip');
+      if (!info || !info.object) {
+        el.style.display = 'none';
+        return;
+      }
+      const p = info.object.properties || {};
+      el.style.display = 'block';
+      el.style.left = `${info.x + 14}px`;
+      el.style.top = `${info.y + 14}px`;
+      el.innerHTML = `
+        <strong>Parcela ${p.parcela ?? '—'}</strong> (${p.uf ?? 'AMZ'})<br/>
+        DAP: <b>${p.DAP ?? '—'} cm</b><br/>
+        Altura: <b>${p.HT ?? '—'} m</b><br/>
+        Volume: <b>${p.volume ?? '—'} m³/ha</b>
+      `;
+    }
+
+    function getStats(varName) {
+      const vals = features
+        .map(d => Number(d.properties?.[varName]))
+        .filter(v => Number.isFinite(v) && v > 0)
+        .sort((a, b) => a - b);
+
+      if (!vals.length) return { min: 0, max: 1 };
+
+      const p05 = vals[Math.floor(vals.length * 0.05)];
+      const p95 = vals[Math.floor(vals.length * 0.95)];
+      return { min: p05, max: p95 > p05 ? p95 : vals[vals.length - 1] };
+    }
+
+    function renderLayer() {
+      const cfg = VARS[activeVar];
+      const { min, max } = getStats(activeVar);
+      const span = max - min || 1;
+
+      document.getElementById('var-label').textContent = cfg.label;
+      document.getElementById('min-label').textContent = min.toFixed(1);
+      document.getElementById('max-label').textContent = max.toFixed(1);
+
+      const boundaryLayer = boundaryData && showBoundary
+        ? new deck.GeoJsonLayer({
+            id: 'amazonia-boundary',
+            data: boundaryData,
+            stroked: true,
+            filled: false,
+            pickable: false,
+            lineWidthUnits: 'pixels',
+            getLineWidth: 2,
+            getLineColor: [110, 231, 183, 190]
+          })
+        : null;
+
+      const columnsLayer = new deck.ColumnLayer({
+        id: 'ifn-columns',
+        data: features,
+        diskResolution: 3,
+        radius: 3000,
+        radiusMinPixels: 2,
+        extruded: true,
+        pickable: true,
+        elevationScale: 0.8,
+        getPosition: d => d.geometry.coordinates,
+        getElevation: d => {
+          const val = Number(d.properties?.[activeVar] || 0);
+          const norm = Math.max(0, Math.min(1.3, (val - min) / span));
+          return norm * TARGET_MAX_HEIGHT;
+        },
+        getFillColor: d => {
+          const val = Number(d.properties?.[activeVar] || 0);
+          return [...colorRamp((val - min) / span), 225];
+        },
+        updateTriggers: {
+          getElevation: [activeVar, features.length],
+          getFillColor: [activeVar, features.length]
+        },
+        onHover: updateTooltip
+      });
+
+      deckgl.setProps({
+        layers: [boundaryLayer, columnsLayer].filter(Boolean)
+      });
+    }
+
+    document.querySelectorAll('.segmented button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.segmented button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        activeVar = btn.dataset.var;
+        renderLayer();
+      });
+    });
+
+    document.getElementById('toggle-boundary').addEventListener('change', (e) => {
+      showBoundary = e.target.checked;
+      renderLayer();
+    });
+
+    Promise.all([
+      fetch('./dadosifn.geojson').then(r => r.json()),
+      fetch('./LIMITE_amazonia.geojson').then(r => r.json()).catch(() => null)
+    ]).then(([ifnGeojson, boundaryGeojson]) => {
+      boundaryData = boundaryGeojson;
+      features = ifnGeojson.features || [];
+      renderLayer();
+    }).catch(err => {
+      console.error('Erro ao carregar GeoJSON:', err);
+    });
+  </script>
+</body>
+</html>
