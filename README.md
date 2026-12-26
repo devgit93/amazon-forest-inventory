@@ -1,6 +1,7 @@
 # amazon-forest-inventory
 Interactive 3D geospatial visualization of forest inventory plots across the Brazilian Legal Amazon, built with deck.gl and MapLibre GL
 
+
 🔗 **[ACCESS DEMO (GitHub Pages)](https://devgit93.github.io/amazon-forest-inventory/)**· 🌐 **[Versión en español](#versión-en-español)**
 
 <img width="1357" height="730" alt="Captura de tela 2026-12-26 000354" src="https://github.com/user-attachments/assets/d653e850-a735-42c7-a93a-4a0af99c8326" />
